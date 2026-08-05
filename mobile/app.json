@@ -10,16 +10,30 @@
     "ios": {
       "supportsTablet": false,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Local Lore uses your location to find stories, legends, and history tied to the places around you."
-      }
+        "NSLocationWhenInUseUsageDescription": "Local Lore uses your location to find stories, legends, and history tied to the places around you.",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "bundleIdentifier": "com.emilyhart.locallore"
     },
     "android": {
       "edgeToEdgeEnabled": true,
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
     },
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router"
+    ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "e973a4fc-be07-435b-b0c8-680d8d14d8e6"
+      }
+    },
+    "owner": "atomicturtle"
   }
 }
