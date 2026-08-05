@@ -22,6 +22,109 @@ const MIN_STORY_SCORE = 6;
 
 export const MAX_ITEMS_TO_PROCESS = 20; // caller caps before passing in
 
+const STORY_SIGNAL_PATTERNS = /\b(murder|killed|death|dead|disappear|vanish|missing|haunt|ghost|curse|legend|folklore|myth|mystery|crime|trial|convict|execution|hanged|massacre|riot|scandal|cult|shipwreck|fire|flood|disaster|buried|cemetery|graveyard|abandon|secret|treasure|notorious|infamous|unsolved|paranormal|supernatural|witch|monster|uprising|battle|assassinat|kidnap|robbery|outlaw|serial killer)\b/i;
+const GENERIC_SOURCE_PATTERNS = /\b(historical newspaper coverage|preserved in the .* archive|offering a primary source window|a story connected to this area|discovered in a search for|guide to|directory of|bibliography|catalog|collection of records)\b/i;
+const DATE_PATTERN = /\b(1[6-9]\d{2}|20\d{2})\b/;
+const PERSON_PATTERN = /\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}\b/;
+
+function cleanSourceText(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sourceQualityScore(item: NormalizedItem, placeLabels: PlaceLabels): number {
+  const text = `${item.title} ${item.summary} ${item.whyMatches}`;
+  const lower = text.toLowerCase();
+  const city = (placeLabels.city || '').toLowerCase();
+  const state = (placeLabels.state || '').toLowerCase();
+
+  const sourceBase: Record<string, number> = {
+    'Wikipedia': 4.0,
+    'Chronicling America': 3.6,
+    'Library of Congress': 3.5,
+    'DBpedia': 3.0,
+    'Google Books': 2.2,
+    'Open Library': 2.0,
+  };
+
+  let score = sourceBase[item.sourceName] ?? 2.0;
+  if (STORY_SIGNAL_PATTERNS.test(text)) score += 3.0;
+  if (DATE_PATTERN.test(text)) score += 1.0;
+  if (PERSON_PATTERN.test(text)) score += 0.8;
+  if (item.summary.length >= 180) score += 1.0;
+  if (item.summary.length >= 320) score += 0.5;
+  if (item.imageUrl) score += 0.4;
+  if (city && lower.includes(city)) score += 1.5;
+  else if (state && lower.includes(state)) score += 0.6;
+  if (GENERIC_SOURCE_PATTERNS.test(text)) score -= 3.0;
+  if (item.summary.length < 90) score -= 1.5;
+  if (item.sourceType === 'book' && city && !lower.includes(city)) score -= 1.3;
+  return score;
+}
+
+function selectNarrativeSentences(text: string, maxLength = 520): string {
+  const cleaned = cleanSourceText(text);
+  if (cleaned.length <= maxLength) return cleaned;
+
+  const sentences = cleaned.match(/[^.!?]+[.!?]+/g) || [cleaned];
+  const scored = sentences.map((sentence, index) => ({
+    sentence: sentence.trim(),
+    index,
+    score:
+      (STORY_SIGNAL_PATTERNS.test(sentence) ? 4 : 0) +
+      (DATE_PATTERN.test(sentence) ? 2 : 0) +
+      (PERSON_PATTERN.test(sentence) ? 1 : 0),
+  }));
+
+  const best = scored
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 4)
+    .sort((a, b) => a.index - b.index)
+    .map(x => x.sentence)
+    .join(' ')
+    .trim();
+
+  const selected = best || cleaned;
+  return selected.length > maxLength ? `${selected.slice(0, maxLength - 3).trim()}...` : selected;
+}
+
+function curateWithoutAI(items: NormalizedItem[], placeLabels: PlaceLabels): NormalizedItem[] {
+  const curated = items
+    .map(item => {
+      const summary = selectNarrativeSentences(item.summary);
+      return {
+        item: {
+          ...item,
+          summary,
+          confidenceScore: Math.min(1, item.confidenceScore + (STORY_SIGNAL_PATTERNS.test(`${item.title} ${summary}`) ? 0.12 : 0)),
+        },
+        score: sourceQualityScore({ ...item, summary }, placeLabels),
+      };
+    })
+    .filter(({ item, score }) => score >= 3.2 && item.summary.length >= 80)
+    .sort((a, b) => b.score - a.score);
+
+  const perSource = new Map<string, number>();
+  const diverse: NormalizedItem[] = [];
+  for (const { item } of curated) {
+    const used = perSource.get(item.sourceName) ?? 0;
+    if (used >= 5) continue;
+    perSource.set(item.sourceName, used + 1);
+    diverse.push(item);
+    if (diverse.length >= MAX_ITEMS_TO_PROCESS) break;
+  }
+
+  // Avoid an empty screen in sparse areas: fall back to the strongest raw items.
+  return diverse.length >= 5 ? diverse : items.slice(0, MAX_ITEMS_TO_PROCESS).map(item => ({
+    ...item,
+    summary: selectNarrativeSentences(item.summary),
+  }));
+}
+
 interface AIStoryResult {
   id: string;
   title: string;
@@ -175,10 +278,10 @@ export async function generateStories(
 ): Promise<NormalizedItem[]> {
   if (!items.length) return [];
   if (!OPENAI_API_KEY) {
-    // No AI key configured — pass the source-derived summaries straight through
-    // so nearby search still works.
-    console.warn('[StoryGenerator] No OPENAI_API_KEY, skipping AI narrative pass');
-    return items;
+    // No AI key configured — use a deterministic editorial pass that favors
+    // specific, story-rich source material and filters generic catalog results.
+    console.warn('[StoryGenerator] No OPENAI_API_KEY, using local editorial curation');
+    return curateWithoutAI(items, placeLabels);
   }
 
   console.log(`[StoryGenerator] Generating narratives for ${items.length} items (parallel batches)...`);

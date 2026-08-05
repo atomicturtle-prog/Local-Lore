@@ -23,6 +23,21 @@ const searchCache = new MemoryCache<CachedSearch>(24 * 60 * 60 * 1000, 500);
 
 type StoryWithDistance = StoryRecord & { distance: number };
 
+const INTERESTING_STORY_PATTERN = /\b(murder|death|disappear|haunt|ghost|curse|legend|folklore|mystery|crime|trial|execution|massacre|riot|scandal|cult|shipwreck|fire|flood|disaster|secret|treasure|notorious|unsolved|paranormal|supernatural|witch|outlaw|kidnap)\b/i;
+const GENERIC_RESULT_PATTERN = /\b(historical newspaper coverage|preserved in the .* archive|offering a primary source window|a story connected to this area|discovered in a search for|guide to|directory of|catalog)\b/i;
+
+function editorialInterestScore(story: StoryWithDistance): number {
+  const text = `${story.title} ${story.summary} ${story.whyMatches}`;
+  let score = 0;
+  if (INTERESTING_STORY_PATTERN.test(text)) score += 0.28;
+  if (/\b(1[6-9]\d{2}|20\d{2})\b/.test(text)) score += 0.08;
+  if (/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}\b/.test(text)) score += 0.05;
+  if (story.summary.length > 180) score += 0.08;
+  if (story.imageUrl) score += 0.04;
+  if (GENERIC_RESULT_PATTERN.test(text)) score -= 0.28;
+  return score;
+}
+
 const searchSchema = z.object({
   latitude: z.number().optional(),
   longitude: z.number().optional(),
@@ -167,8 +182,8 @@ search.post('/', async (c) => {
       const confB = b.confidenceScore;
       const proxA = 1 / (1 + a.distance / 10);
       const proxB = 1 / (1 + b.distance / 10);
-      const scoreA = confA * 0.4 + proxA * 0.4 + (a.popularity / 100) * 0.2;
-      const scoreB = confB * 0.4 + proxB * 0.4 + (b.popularity / 100) * 0.2;
+      const scoreA = confA * 0.32 + proxA * 0.28 + (a.popularity / 100) * 0.12 + editorialInterestScore(a);
+      const scoreB = confB * 0.32 + proxB * 0.28 + (b.popularity / 100) * 0.12 + editorialInterestScore(b);
       return scoreB - scoreA;
     });
 

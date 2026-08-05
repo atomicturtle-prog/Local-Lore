@@ -197,23 +197,6 @@ export default function ExploreScreen() {
     [router]
   );
 
-  const handleLocalLore = useCallback(() => {
-    if (!canSearch) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-
-    let locationParam: string;
-    if (locationMode === "gps" && coords) {
-      locationParam = `${coords.lat},${coords.lng}`;
-    } else {
-      locationParam = locationInput.trim();
-    }
-
-    router.push({
-      pathname: "/lore",
-      params: { location: locationParam },
-    });
-  }, [canSearch, locationMode, coords, locationInput, router]);
-
   const handleModeSwitch = useCallback((mode: SearchMode) => {
     Haptics.selectionAsync();
     setSearchMode(mode);
@@ -778,57 +761,6 @@ export default function ExploreScreen() {
             </Text>
           ) : null}
         </Animated.View>
-
-        {/* Local Lore Button — real mode + canSearch only */}
-        {searchMode === "real" && canSearch ? (
-          <Animated.View
-            entering={FadeInDown.duration(700).delay(490)}
-            style={{ paddingHorizontal: 24, marginTop: 12 }}
-          >
-            <Text
-              style={{
-                fontSize: 12,
-                color: COLORS.textMuted,
-                textAlign: "center",
-                marginBottom: 12,
-                fontStyle: "italic",
-                letterSpacing: 0.5,
-              }}
-            >
-              {"— or —"}
-            </Text>
-            <Pressable
-              testID="local-lore-button"
-              onPress={handleLocalLore}
-              style={[
-                {
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 9,
-                  paddingVertical: 16,
-                  borderRadius: RADII.lg,
-                  backgroundColor: COLORS.card,
-                  borderWidth: 1.5,
-                  borderColor: COLORS.accentBrown,
-                },
-                SHADOWS.card,
-              ]}
-            >
-              <BookOpen size={17} color={COLORS.accentBrown} />
-              <Text
-                style={{
-                  fontFamily: FONTS.serif,
-                  fontSize: 16,
-                  color: COLORS.accentBrown,
-                  letterSpacing: 0.4,
-                }}
-              >
-                Uncover Local Lore
-              </Text>
-            </Pressable>
-          </Animated.View>
-        ) : null}
 
         {/* Story Trails Section */}
         <Animated.View entering={FadeInDown.duration(700).delay(520)}>

@@ -5,7 +5,6 @@ import searchRoutes from "./routes/search";
 import storiesRoutes from "./routes/stories";
 import trailsRoutes from "./routes/trails";
 import { fictionalRouter } from "./routes/fictional";
-import loreRouter from "./routes/lore";
 import { env } from "./env";
 
 // Local Lore is account-free and database-free: this server is stateless apart
@@ -44,7 +43,6 @@ app.route("/api/search", searchRoutes);
 app.route("/api/stories", storiesRoutes);
 app.route("/api/trails", trailsRoutes);
 app.route("/api/fictional", fictionalRouter);
-app.route("/api/lore", loreRouter);
 
 export default {
   port: parseInt(env.PORT),

@@ -100,12 +100,12 @@ function filterByCategory(items: NormalizedItem[], category: string): Normalized
 
 function rankItems(items: NormalizedItem[], lat: number, lon: number): NormalizedItem[] {
   const sourceWeights: Record<string, number> = {
-    'Wikipedia': 0.85,
-    'Chronicling America': 0.90,
-    'Library of Congress': 0.88,
-    'DBpedia': 0.80,
-    'Google Books': 0.75,
-    'Open Library': 0.70,
+    'Wikipedia': 1.00,
+    'Chronicling America': 0.96,
+    'Library of Congress': 0.94,
+    'DBpedia': 0.86,
+    'Google Books': 0.62,
+    'Open Library': 0.58,
   };
 
   return [...items].sort((a, b) => {
@@ -216,13 +216,13 @@ export async function runAggregator(params: AggregatorParams): Promise<Aggregato
   // Then cap at MAX_ITEMS_TO_PROCESS to avoid sending 100+ items to AI
   const preRanked = rankItems(deduped, latitude, longitude);
   const itemsForAI = preRanked.slice(0, MAX_ITEMS_TO_PROCESS);
-  console.log(`[Aggregator] Pre-ranked ${deduped.length} items, sending top ${itemsForAI.length} to AI`);
+  console.log(`[Aggregator] Pre-ranked ${deduped.length} items, curating top ${itemsForAI.length}`);
 
-  // Apply AI story generation (parallel batches, fast)
+  // Apply AI enrichment when configured; otherwise use deterministic editorial curation
   const synthesized = await generateStories(itemsForAI, placeLabels);
-  console.log(`[Aggregator] After AI generation: ${synthesized.length} story-worthy items (from ${itemsForAI.length} sent)`);
+  console.log(`[Aggregator] After story curation: ${synthesized.length} story-worthy items (from ${itemsForAI.length} reviewed)`);
 
-  // Final rank of AI-enriched results
+  // Final rank of curated results
   const ranked = rankItems(synthesized, latitude, longitude);
 
   // Adaptive expansion: if still fewer than MIN_RESULTS, expand Wikipedia radius
