@@ -1,4 +1,4 @@
-import { View, Text, Pressable, ScrollView, ActivityIndicator, Linking, Alert, Image } from "react-native";
+import { View, Text, Pressable, ScrollView, ActivityIndicator, Linking, Image } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -14,7 +14,7 @@ import {
 } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/api";
-import { useSession } from "@/lib/auth/use-session";
+import { isStorySaved, toggleSavedStory } from "@/lib/localSavedStories";
 import { type Story } from "@/types";
 import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
@@ -26,7 +26,6 @@ export default function StoryDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { data: session } = useSession();
 
   const { data: story, isLoading } = useQuery({
     queryKey: ["story", id],
@@ -34,22 +33,17 @@ export default function StoryDetailScreen() {
     enabled: !!id,
   });
 
-  const { data: savedData } = useQuery({
+  // Saved state comes from this device, not from a server.
+  const { data: isSaved = false } = useQuery({
     queryKey: ["saved-check", [id]],
-    queryFn: () =>
-      api.post<{ savedIds: string[] }>("/api/saved/check", { storyIds: [id] }),
-    enabled: !!id && !!session?.user,
+    queryFn: () => isStorySaved(id!),
+    enabled: !!id,
   });
-
-  const isSaved = savedData?.savedIds?.includes(id!) ?? false;
 
   const toggleSave = useMutation({
     mutationFn: async () => {
-      if (isSaved) {
-        await api.delete(`/api/saved/${id}`);
-      } else {
-        await api.post("/api/saved", { storyId: id });
-      }
+      if (!story) return;
+      await toggleSavedStory(story);
     },
     onSuccess: () => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -59,17 +53,6 @@ export default function StoryDetailScreen() {
   });
 
   const handleSavePress = () => {
-    if (!session?.user) {
-      Alert.alert(
-        "Save Stories",
-        "Create a free account to save your stories across devices.",
-        [
-          { text: "Not Now", style: "cancel" },
-          { text: "Sign In", onPress: () => router.push("/sign-in") },
-        ]
-      );
-      return;
-    }
     toggleSave.mutate();
   };
 

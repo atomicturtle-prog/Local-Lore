@@ -11,18 +11,23 @@ Discover stories hidden in every place. LocalLore helps users find fiction, nonf
 - **Story Cards** - Card-based feed with title, category, source badge ("via Google Books"), distance, and summary
 - **Story Trails** - Curated collections: Haunted Places, Literary Landmarks, Hidden History, Local Legends, Crimes & Mysteries
 - **Seed Stories** - Preloaded quality stories across major US cities as a baseline
-- **Save & Favorite** - Bookmark stories for later reading
-- **Search History** - View and re-run previous searches
-- **Email OTP Auth** - Passwordless sign-in via email verification code
+- **Save & Favorite** - Bookmark stories for later reading, stored on the device
+- **Search History** - View and re-run previous searches, stored on the device
+- **No Account Needed** - The app opens straight into Explore; there is no sign-in
 
 ## Architecture
 
+Local Lore is account-free and database-free. There is no auth provider, no
+Prisma, and no managed database — the backend is stateless apart from in-memory
+caches, and per-user data (saved stories, search history) lives on the device in
+AsyncStorage. It deploys to any free host with zero add-ons.
+
 ### Mobile App (`/mobile`)
-- Expo SDK 53 + React Native
+- Expo SDK 54 + React Native
 - Expo Router (file-based navigation)
 - NativeWind (Tailwind CSS)
 - React Query + Zustand for state
-- Better Auth (email OTP)
+- AsyncStorage for saved stories and search history
 - **Design System** — Premium editorial, vintage map-inspired aesthetic:
   - Parchment/cream color palette (`src/lib/theme.ts`)
   - Playfair Display serif font for titles (`@expo-google-fonts/playfair-display`)
@@ -31,9 +36,12 @@ Discover stories hidden in every place. LocalLore helps users find fiction, nonf
 
 ### Backend (`/backend`)
 - Bun + Hono web framework
-- Prisma ORM (SQLite)
-- Better Auth with Expo plugin
 - Zod validation
+- Static bundled content (stories, trails, fictional places) + in-memory caches
+- No database, no ORM, no auth
+
+Environment variables: `PORT`, `NODE_ENV`, `BACKEND_URL`, and an optional
+`OPENAI_API_KEY`. Nothing else is required.
 
 ### Backend Services
 - **geocoding.ts** - Zip code/coords to lat/lng + place labels (neighborhood, city, county, state) via Nominatim; results cached in LocationCache
@@ -60,14 +68,14 @@ Discover stories hidden in every place. LocalLore helps users find fiction, nonf
 9. Upsert into StoryResult table; merge with existing seed data
 10. Cache result IDs in SearchCache; return top results
 
-### Database Tables
-- **User, Session, Account, Verification** - Auth tables
-- **Search** - User search history
-- **StoryResult** - Story data with location + source metadata (sourceName, matchedLocation, confidenceScore)
-- **SearchCache** - Cached search result IDs keyed by location + category (24h TTL)
-- **LocationCache** - Cached geocoding results keyed by zip/coords (7-day TTL)
-- **SavedStory** - User favorites
-- **StoryTrail / StoryTrailItem** - Curated story collections
+### State (no database)
+- **Static content** - Seed stories, story trails and fictional places are bundled with the backend (`src/data/`)
+- **SearchCache** - In-memory cached search results keyed by location + category (24h TTL)
+- **LocationCache** - In-memory cached geocoding results keyed by zip/coords (7-day TTL)
+- **Saved stories / search history** - On-device only, via AsyncStorage in the mobile app
+
+Caches are in-process and reset when the server restarts, which is expected on a
+free host that sleeps when idle.
 
 ### Search API
 
@@ -83,26 +91,27 @@ Accepts either GPS coordinates or a zip code:
 Response includes an `expandedSearch: true` flag when the radius was automatically expanded to find results.
 
 ### Other API Endpoints
+No endpoint requires authentication.
+- `GET /health` - Liveness probe, returns `{ "status": "ok" }`
 - `GET /api/stories/:id` - Get story detail
-- `GET /api/saved` - Get saved stories (auth)
-- `POST /api/saved` - Save a story (auth)
-- `DELETE /api/saved/:storyId` - Unsave a story (auth)
-- `POST /api/saved/check` - Check which stories are saved (auth)
-- `GET /api/searches` - Get search history (auth)
-- `DELETE /api/searches/:id` - Delete a search (auth)
 - `GET /api/trails` - Get all story trails
 - `GET /api/trails/:id` - Get trail detail
+- `GET /api/fictional/random` - Random fictional place
+- `POST /api/fictional/search` - Search fictional places
+- `POST /api/lore` - AI-written lore feed (requires `OPENAI_API_KEY`)
+
+Saved stories and search history have no endpoints — they are device-local.
 
 ## App Screens
-1. **Sign In** - Email input with LocalLore branding
-2. **Verify OTP** - 6-digit code verification
-3. **Explore** (Home tab) - Search bar with GPS/zip options, category chips, Story Trails carousel
-4. **Results** - Search results with sort options; banner shown when search radius was expanded
-5. **Story Detail** - Full story info, source link, save button
-6. **Trail Detail** - Curated story collection with numbered list
-7. **Saved** (tab) - Bookmarked stories
-8. **History** (tab) - Recent searches with re-run and delete
-9. **Profile** (tab) - User info, stats, sign out
+The app opens directly into Explore — there is no sign-in step.
+1. **Explore** (Home tab) - Search bar with GPS/zip options, category chips, Story Trails carousel
+2. **Results** - Search results with sort options; banner shown when search radius was expanded
+3. **Story Detail** - Full story info, source link, save button
+4. **Trail Detail** - Curated story collection with numbered list
+5. **Lore** - AI-written lore feed for a place
+6. **Saved** (tab) - Bookmarked stories (device-local)
+7. **History** (tab) - Recent searches with re-run and delete (device-local)
+8. **Profile** (tab) - App info and local data controls
 
 ## Design
 - Dark warm theme (#1A1714 background, #C4956A gold accent)

@@ -1,5 +1,6 @@
 import type { PlaceLabels } from '../geocoding';
 import { classifyCategoryFromText } from './categoryUtils';
+import { NOMINATIM_USER_AGENT } from '../userAgent';
 
 export interface NormalizedItem {
   externalId: string;
@@ -47,7 +48,7 @@ export async function searchGoogleBooks(queries: string[], placeLabels: PlaceLab
       const encoded = encodeURIComponent(query);
       const url = `https://www.googleapis.com/books/v1/volumes?q=${encoded}&maxResults=10&langRestrict=en&printType=books`;
       const res = await fetch(url, {
-        headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' }
+        headers: { 'User-Agent': NOMINATIM_USER_AGENT }
       });
       if (!res.ok) continue;
 

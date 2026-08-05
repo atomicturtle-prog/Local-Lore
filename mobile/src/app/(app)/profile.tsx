@@ -1,80 +1,191 @@
-import { View, Text, Pressable, ActivityIndicator } from "react-native";
-import { useRouter } from "expo-router";
+import { View, Text, Pressable, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { LogOut, Mail, Search, Bookmark, Info, User as UserIcon } from "lucide-react-native";
-import { useSession, useInvalidateSession } from "@/lib/auth/use-session";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { authClient } from "@/lib/auth/auth-client";
-import { api } from "@/lib/api/api";
-import { type SavedStory, type SearchHistory } from "@/types";
+import {
+  Search,
+  Bookmark,
+  Info,
+  Trash2,
+  ShieldCheck,
+  MapPin,
+} from "lucide-react-native";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getSavedStories, clearSavedStories } from "@/lib/localSavedStories";
+import { getSearchHistory, clearSearchHistory } from "@/lib/localSearchHistory";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import Constants from "expo-constants";
 import { COLORS, FONTS, SHADOWS, RADII } from "@/lib/theme";
 
+const PRIVACY_POINTS = [
+  "No account is required — Local Lore never asks you to sign in.",
+  "No email address is collected.",
+  "Saved stories stay on your device.",
+  "Search history stays on your device.",
+  "Your precise location is used only to run the nearby search you asked for.",
+  "Your precise location is never stored permanently on the server.",
+];
+
 export default function ProfileScreen() {
-  const { data: session, isLoading: sessionLoading } = useSession();
-  const invalidateSession = useInvalidateSession();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
 
   const { data: savedStories } = useQuery({
     queryKey: ["saved"],
-    queryFn: () => api.get<SavedStory[]>("/api/saved"),
-    enabled: !!session?.user,
+    queryFn: getSavedStories,
   });
 
   const { data: searches } = useQuery({
     queryKey: ["searches"],
-    queryFn: () => api.get<SearchHistory[]>("/api/searches"),
-    enabled: !!session?.user,
+    queryFn: getSearchHistory,
   });
 
-  const signOut = useMutation({
-    mutationFn: async () => {
-      await authClient.signOut();
-    },
+  const clearSaved = useMutation({
+    mutationFn: clearSavedStories,
     onSuccess: () => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      invalidateSession();
+      queryClient.invalidateQueries({ queryKey: ["saved"] });
+      queryClient.invalidateQueries({ queryKey: ["saved-check"] });
+    },
+  });
+
+  const clearHistory = useMutation({
+    mutationFn: clearSearchHistory,
+    onSuccess: () => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      queryClient.invalidateQueries({ queryKey: ["searches"] });
     },
   });
 
   const version = Constants.expoConfig?.version ?? "1.0.0";
+  const savedCount = savedStories?.length ?? 0;
+  const historyCount = searches?.length ?? 0;
 
-  if (sessionLoading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: COLORS.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator size="large" color={COLORS.accentBrown} />
-      </View>
-    );
-  }
-
-  if (!session?.user) {
-    return (
-      <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
-        <LinearGradient
-          colors={[COLORS.bgDark, COLORS.bg]}
-          style={{
-            flex: 1,
+  return (
+    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <LinearGradient
+        colors={[COLORS.bgDark, COLORS.bg]}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
             paddingTop: insets.top + 20,
             paddingHorizontal: 24,
-            paddingBottom: insets.bottom + 20,
+            paddingBottom: insets.bottom + 32,
           }}
+          showsVerticalScrollIndicator={false}
         >
-          <Text style={{ fontFamily: FONTS.serif, fontSize: 28, color: COLORS.textPrimary, marginBottom: 32 }}>
-            Profile
+          {/* Header */}
+          <Text
+            style={{
+              fontFamily: FONTS.serif,
+              fontSize: 28,
+              color: COLORS.textPrimary,
+            }}
+          >
+            Settings
+          </Text>
+          <Text
+            style={{
+              fontSize: 12,
+              color: COLORS.textMuted,
+              marginTop: 3,
+              marginBottom: 26,
+              fontStyle: "italic",
+            }}
+          >
+            About Local Lore
           </Text>
 
-          {/* Guest card */}
+          {/* Stats */}
           <Animated.View entering={FadeInDown.duration(600).delay(100)}>
+            <View style={{ flexDirection: "row", gap: 12, marginBottom: 16 }}>
+              <View
+                style={[
+                  {
+                    flex: 1,
+                    backgroundColor: COLORS.card,
+                    borderRadius: RADII.lg,
+                    padding: 18,
+                    borderWidth: 1,
+                    borderColor: COLORS.border,
+                    alignItems: "center",
+                  },
+                  SHADOWS.card,
+                ]}
+              >
+                <Search size={20} color={COLORS.accentBrown} />
+                <Text
+                  testID="history-count"
+                  style={{
+                    fontFamily: FONTS.serif,
+                    fontSize: 26,
+                    color: COLORS.textPrimary,
+                    marginTop: 8,
+                  }}
+                >
+                  {historyCount}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: COLORS.textMuted,
+                    marginTop: 2,
+                    fontStyle: "italic",
+                  }}
+                >
+                  Explorations
+                </Text>
+              </View>
+              <View
+                style={[
+                  {
+                    flex: 1,
+                    backgroundColor: COLORS.card,
+                    borderRadius: RADII.lg,
+                    padding: 18,
+                    borderWidth: 1,
+                    borderColor: COLORS.border,
+                    alignItems: "center",
+                  },
+                  SHADOWS.card,
+                ]}
+              >
+                <Bookmark size={20} color={COLORS.accentBrown} />
+                <Text
+                  testID="saved-count"
+                  style={{
+                    fontFamily: FONTS.serif,
+                    fontSize: 26,
+                    color: COLORS.textPrimary,
+                    marginTop: 8,
+                  }}
+                >
+                  {savedCount}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: COLORS.textMuted,
+                    marginTop: 2,
+                    fontStyle: "italic",
+                  }}
+                >
+                  Saved
+                </Text>
+              </View>
+            </View>
+          </Animated.View>
+
+          {/* About */}
+          <Animated.View entering={FadeInDown.duration(600).delay(200)}>
             <View
               style={[
                 {
                   backgroundColor: COLORS.card,
                   borderRadius: RADII.xl,
-                  padding: 22,
+                  padding: 20,
                   borderWidth: 1,
                   borderColor: COLORS.border,
                   marginBottom: 16,
@@ -84,239 +195,186 @@ export default function ProfileScreen() {
             >
               <View
                 style={{
-                  width: 52,
-                  height: 52,
-                  borderRadius: 14,
-                  backgroundColor: `${COLORS.accentBrown}15`,
-                  borderWidth: 1,
-                  borderColor: `${COLORS.accentBrown}25`,
+                  flexDirection: "row",
                   alignItems: "center",
-                  justifyContent: "center",
-                  marginBottom: 14,
+                  gap: 10,
+                  marginBottom: 10,
                 }}
               >
-                <UserIcon size={24} color={COLORS.accentBrown} />
+                <MapPin size={18} color={COLORS.accentBrown} />
+                <Text
+                  style={{
+                    fontFamily: FONTS.serif,
+                    fontSize: 18,
+                    color: COLORS.textPrimary,
+                  }}
+                >
+                  About Local Lore
+                </Text>
               </View>
-              <Text style={{ fontFamily: FONTS.serif, fontSize: 18, color: COLORS.textPrimary, marginBottom: 4 }}>
-                Guest
-              </Text>
-              <Text style={{ fontSize: 13, color: COLORS.textMuted, fontStyle: "italic" }}>
-                Browsing as guest
-              </Text>
-            </View>
-          </Animated.View>
-
-          <Animated.View entering={FadeInDown.duration(600).delay(200)}>
-            <View
-              style={{
-                backgroundColor: `${COLORS.accentGold}10`,
-                borderRadius: RADII.lg,
-                padding: 16,
-                borderWidth: 1,
-                borderColor: `${COLORS.accentGold}25`,
-                marginBottom: 20,
-              }}
-            >
-              <Text style={{ fontSize: 13, color: COLORS.textSecondary, lineHeight: 22, textAlign: "center", fontStyle: "italic" }}>
-                Sign in to sync your saved stories and search history across devices.
-              </Text>
-            </View>
-          </Animated.View>
-
-          <Animated.View entering={FadeInDown.duration(600).delay(300)}>
-            <Pressable
-              testID="guest-profile-sign-in-button"
-              onPress={() => router.push("/sign-in")}
-              style={[{ borderRadius: RADII.lg, overflow: "hidden" }, SHADOWS.button]}
-            >
-              <LinearGradient
-                colors={[COLORS.accentBrown, "#2A1508"]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
+              <Text
                 style={{
-                  paddingVertical: 18,
+                  fontSize: 13,
+                  color: COLORS.textSecondary,
+                  lineHeight: 22,
+                }}
+              >
+                Local Lore uncovers the stories hiding in the places around you —
+                legends, hidden history, true crime, and the fictional worlds
+                that feel real. Stories are drawn from free public archives and a
+                hand-written collection bundled with the app.
+              </Text>
+            </View>
+          </Animated.View>
+
+          {/* Privacy */}
+          <Animated.View entering={FadeInDown.duration(600).delay(300)}>
+            <View
+              style={[
+                {
+                  backgroundColor: COLORS.card,
+                  borderRadius: RADII.xl,
+                  padding: 20,
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                  marginBottom: 16,
+                },
+                SHADOWS.card,
+              ]}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  marginBottom: 12,
+                }}
+              >
+                <ShieldCheck size={18} color={COLORS.accentBrown} />
+                <Text
+                  style={{
+                    fontFamily: FONTS.serif,
+                    fontSize: 18,
+                    color: COLORS.textPrimary,
+                  }}
+                >
+                  Privacy
+                </Text>
+              </View>
+              {PRIVACY_POINTS.map((point) => (
+                <View
+                  key={point}
+                  style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}
+                >
+                  <Text style={{ fontSize: 13, color: COLORS.textFaint }}>•</Text>
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 13,
+                      color: COLORS.textSecondary,
+                      lineHeight: 21,
+                    }}
+                  >
+                    {point}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </Animated.View>
+
+          {/* Data controls */}
+          <Animated.View entering={FadeInDown.duration(600).delay(400)}>
+            <Pressable
+              testID="clear-saved-button"
+              onPress={() => clearSaved.mutate()}
+              disabled={clearSaved.isPending || savedCount === 0}
+              style={[
+                {
+                  borderRadius: RADII.lg,
+                  overflow: "hidden",
+                  marginBottom: 12,
+                  opacity: clearSaved.isPending || savedCount === 0 ? 0.5 : 1,
+                },
+                SHADOWS.card,
+              ]}
+            >
+              <View
+                style={{
+                  paddingVertical: 17,
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "center",
                   borderRadius: RADII.lg,
                   gap: 10,
+                  backgroundColor: COLORS.card,
+                  borderWidth: 1.5,
+                  borderColor: COLORS.border,
                 }}
               >
-                <UserIcon size={18} color="#FAF6EE" />
-                <Text style={{ fontFamily: FONTS.serif, fontSize: 16, color: "#FAF6EE" }}>
-                  Sign In
+                <Trash2 size={17} color="#8B3A3A" />
+                <Text
+                  style={{ fontSize: 15, fontWeight: "600", color: "#8B3A3A" }}
+                >
+                  {clearSaved.isPending ? "Clearing…" : "Clear Saved Stories"}
                 </Text>
-              </LinearGradient>
+              </View>
+            </Pressable>
+
+            <Pressable
+              testID="clear-history-button"
+              onPress={() => clearHistory.mutate()}
+              disabled={clearHistory.isPending || historyCount === 0}
+              style={[
+                {
+                  borderRadius: RADII.lg,
+                  overflow: "hidden",
+                  opacity:
+                    clearHistory.isPending || historyCount === 0 ? 0.5 : 1,
+                },
+                SHADOWS.card,
+              ]}
+            >
+              <View
+                style={{
+                  paddingVertical: 17,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: RADII.lg,
+                  gap: 10,
+                  backgroundColor: COLORS.card,
+                  borderWidth: 1.5,
+                  borderColor: COLORS.border,
+                }}
+              >
+                <Trash2 size={17} color="#8B3A3A" />
+                <Text
+                  style={{ fontSize: 15, fontWeight: "600", color: "#8B3A3A" }}
+                >
+                  {clearHistory.isPending ? "Clearing…" : "Clear Search History"}
+                </Text>
+              </View>
             </Pressable>
           </Animated.View>
 
-          <View style={{ flex: 1 }} />
-
-          <Animated.View entering={FadeInDown.duration(600).delay(400)}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
+          {/* Version */}
+          <Animated.View entering={FadeInDown.duration(600).delay(500)}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                marginTop: 24,
+                gap: 6,
+              }}
+            >
               <Info size={12} color={COLORS.textFaint} />
               <Text style={{ fontSize: 11, color: COLORS.textFaint }}>
                 LocalLore v{version}
               </Text>
             </View>
           </Animated.View>
-        </LinearGradient>
-      </View>
-    );
-  }
-
-  return (
-    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
-      <LinearGradient
-        colors={[COLORS.bgDark, COLORS.bg]}
-        style={{
-          flex: 1,
-          paddingTop: insets.top + 20,
-          paddingHorizontal: 24,
-          paddingBottom: insets.bottom + 20,
-        }}
-      >
-        {/* Header */}
-        <Text style={{ fontFamily: FONTS.serif, fontSize: 28, color: COLORS.textPrimary, marginBottom: 28 }}>
-          Profile
-        </Text>
-
-        {/* User Card */}
-        <Animated.View entering={FadeInDown.duration(600).delay(100)}>
-          <View
-            style={[
-              {
-                backgroundColor: COLORS.card,
-                borderRadius: RADII.xl,
-                padding: 20,
-                borderWidth: 1,
-                borderColor: COLORS.border,
-                marginBottom: 16,
-              },
-              SHADOWS.card,
-            ]}
-          >
-            <View
-              style={{
-                width: 52,
-                height: 52,
-                borderRadius: 14,
-                backgroundColor: `${COLORS.accentBrown}15`,
-                borderWidth: 1,
-                borderColor: `${COLORS.accentBrown}25`,
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: 14,
-              }}
-            >
-              <Mail size={22} color={COLORS.accentBrown} />
-            </View>
-            <Text style={{ fontFamily: FONTS.serif, fontSize: 18, color: COLORS.textPrimary, marginBottom: 4 }}>
-              {session?.user?.email ?? "Unknown"}
-            </Text>
-            <Text style={{ fontSize: 12, color: COLORS.textMuted, fontStyle: "italic" }}>
-              LocalLore Explorer
-            </Text>
-          </View>
-        </Animated.View>
-
-        {/* Stats */}
-        <Animated.View entering={FadeInDown.duration(600).delay(200)}>
-          <View style={{ flexDirection: "row", gap: 12, marginBottom: 16 }}>
-            <View
-              style={[
-                {
-                  flex: 1,
-                  backgroundColor: COLORS.card,
-                  borderRadius: RADII.lg,
-                  padding: 18,
-                  borderWidth: 1,
-                  borderColor: COLORS.border,
-                  alignItems: "center",
-                },
-                SHADOWS.card,
-              ]}
-            >
-              <Search size={20} color={COLORS.accentBrown} />
-              <Text style={{ fontFamily: FONTS.serif, fontSize: 26, color: COLORS.textPrimary, marginTop: 8 }}>
-                {searches?.length ?? 0}
-              </Text>
-              <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2, fontStyle: "italic" }}>
-                Explorations
-              </Text>
-            </View>
-            <View
-              style={[
-                {
-                  flex: 1,
-                  backgroundColor: COLORS.card,
-                  borderRadius: RADII.lg,
-                  padding: 18,
-                  borderWidth: 1,
-                  borderColor: COLORS.border,
-                  alignItems: "center",
-                },
-                SHADOWS.card,
-              ]}
-            >
-              <Bookmark size={20} color={COLORS.accentBrown} />
-              <Text style={{ fontFamily: FONTS.serif, fontSize: 26, color: COLORS.textPrimary, marginTop: 8 }}>
-                {savedStories?.length ?? 0}
-              </Text>
-              <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2, fontStyle: "italic" }}>
-                Saved
-              </Text>
-            </View>
-          </View>
-        </Animated.View>
-
-        <View style={{ flex: 1 }} />
-
-        {/* Sign Out */}
-        <Animated.View entering={FadeInDown.duration(600).delay(300)}>
-          <Pressable
-            testID="sign-out-button"
-            onPress={() => signOut.mutate()}
-            disabled={signOut.isPending}
-            style={[
-              {
-                borderRadius: RADII.lg,
-                overflow: "hidden",
-                opacity: signOut.isPending ? 0.6 : 1,
-              },
-              SHADOWS.card,
-            ]}
-          >
-            <View
-              style={{
-                paddingVertical: 17,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: RADII.lg,
-                gap: 10,
-                backgroundColor: COLORS.card,
-                borderWidth: 1.5,
-                borderColor: COLORS.border,
-              }}
-            >
-              <LogOut size={18} color="#8B3A3A" />
-              <Text style={{ fontSize: 15, fontWeight: "600", color: "#8B3A3A" }}>
-                {signOut.isPending ? "Signing out…" : "Sign Out"}
-              </Text>
-            </View>
-          </Pressable>
-        </Animated.View>
-
-        {/* Version */}
-        <Animated.View entering={FadeInDown.duration(600).delay(400)}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 20, gap: 6 }}>
-            <Info size={12} color={COLORS.textFaint} />
-            <Text style={{ fontSize: 11, color: COLORS.textFaint }}>
-              LocalLore v{version}
-            </Text>
-          </View>
-        </Animated.View>
+        </ScrollView>
       </LinearGradient>
     </View>
   );

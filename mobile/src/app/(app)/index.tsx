@@ -19,9 +19,16 @@ import {
   Feather,
   MapPin,
   Sparkles,
+  RefreshCw,
 } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api/api";
+import {
+  useLoadingStage,
+  useIsOffline,
+  useBackendWakeUp,
+} from "@/lib/useConnectionState";
+import { OfflineBanner } from "@/components/DataStateView";
 import {
   CATEGORIES,
   type Category,
@@ -45,10 +52,29 @@ export default function ExploreScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const { data: trails, isLoading: trailsLoading } = useQuery({
+  const {
+    data: trails,
+    isLoading: trailsLoading,
+    isError: trailsError,
+    refetch: refetchTrails,
+  } = useQuery({
     queryKey: ["trails"],
     queryFn: () => api.get<StoryTrail[]>("/api/trails"),
   });
+
+  const trailsStage = useLoadingStage(trailsLoading);
+  const isOffline = useIsOffline();
+  const { wake: wakeForTrails, isWaking: wakingForTrails } = useBackendWakeUp();
+
+  const handleRetryTrails = useCallback(() => {
+    // The trails list is the first request the app makes, so it's usually the
+    // one that pays for the backend's cold start. Wake it, then reload.
+    void wakeForTrails(() => {
+      void refetchTrails();
+    }).then((awake) => {
+      if (!awake) void refetchTrails();
+    });
+  }, [wakeForTrails, refetchTrails]);
 
   const handleUseMyLocation = useCallback(async () => {
     setLocating(true);
@@ -556,6 +582,8 @@ export default function ExploreScreen() {
           </Animated.View>
         </LinearGradient>
 
+        {isOffline ? <OfflineBanner /> : null}
+
         {/* Surprise Me — fictional mode only */}
         {searchMode === "fictional" ? (
           <Animated.View
@@ -836,8 +864,75 @@ export default function ExploreScreen() {
           </View>
 
           {trailsLoading ? (
-            <View style={{ paddingVertical: 40, alignItems: "center" }}>
+            <View style={{ paddingVertical: 40, alignItems: "center", gap: 14 }}>
               <ActivityIndicator color={COLORS.accentBrown} />
+              {trailsStage === "waking" || trailsStage === "stillWorking" ? (
+                <Text
+                  testID="trails-waking-notice"
+                  style={{
+                    fontSize: 12,
+                    color: COLORS.textMuted,
+                    textAlign: "center",
+                    paddingHorizontal: 44,
+                    lineHeight: 18,
+                  }}
+                >
+                  Waking up the story server — free hosting sleeps when idle, so
+                  the first load can take up to a minute.
+                </Text>
+              ) : null}
+            </View>
+          ) : trailsError ? (
+            <View
+              testID="trails-error-state"
+              style={{
+                marginHorizontal: 24,
+                paddingVertical: 24,
+                paddingHorizontal: 20,
+                alignItems: "center",
+                gap: 12,
+                backgroundColor: COLORS.card,
+                borderRadius: RADII.lg,
+                borderWidth: 1,
+                borderColor: COLORS.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: COLORS.textSecondary,
+                  textAlign: "center",
+                  lineHeight: 19,
+                }}
+              >
+                {isOffline
+                  ? "You're offline, so trails can't load. Your saved stories are still available."
+                  : "Couldn't load Story Trails. The server may be waking up."}
+              </Text>
+              <Pressable
+                testID="trails-retry-button"
+                onPress={handleRetryTrails}
+                disabled={wakingForTrails}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  paddingHorizontal: 20,
+                  paddingVertical: 10,
+                  borderRadius: RADII.pill,
+                  backgroundColor: COLORS.accentBrown,
+                  opacity: wakingForTrails ? 0.6 : 1,
+                }}
+              >
+                {wakingForTrails ? (
+                  <ActivityIndicator size="small" color="#FAF6EE" />
+                ) : (
+                  <RefreshCw size={13} color="#FAF6EE" />
+                )}
+                <Text style={{ color: "#FAF6EE", fontWeight: "700", fontSize: 13 }}>
+                  {wakingForTrails ? "Reconnecting…" : "Retry"}
+                </Text>
+              </Pressable>
             </View>
           ) : (
             <ScrollView
@@ -915,7 +1010,7 @@ export default function ExploreScreen() {
             </ScrollView>
           )}
 
-          {!trailsLoading && (trails ?? []).length === 0 ? (
+          {!trailsLoading && !trailsError && (trails ?? []).length === 0 ? (
             <View style={{ paddingVertical: 40, alignItems: "center" }}>
               <Text style={{ fontSize: 14, color: COLORS.textMuted, fontStyle: "italic" }}>
                 No trails available yet

@@ -13,6 +13,9 @@ import { ArrowLeft, MapPin } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { COLORS, FONTS, SHADOWS, RADII } from "@/lib/theme";
+import { api, asApiError } from "@/lib/api/api";
+import { useLoadingStage, useIsOffline, useBackendWakeUp } from "@/lib/useConnectionState";
+import { ErrorState, OfflineBanner } from "@/components/DataStateView";
 import { type LoreEntry } from "@/types";
 
 const LOADING_PHRASES = [
@@ -31,14 +34,18 @@ const TYPE_COLORS: Record<LoreEntry["type"], string> = {
 };
 
 async function fetchLoreEntries(location: string): Promise<LoreEntry[]> {
-  const baseUrl = process.env.EXPO_PUBLIC_BACKEND_URL!;
-  const response = await fetch(`${baseUrl}/api/lore`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ location }),
-  });
-  const json = await response.json();
-  return json.data as LoreEntry[];
+  // Goes through the shared client so timeouts, offline detection and the
+  // { data } envelope are handled the same way as every other screen.
+  const entries = await api.post<LoreEntry[]>("/api/lore", { location });
+  return Array.isArray(entries) ? entries : [];
+}
+
+/**
+ * The AI sometimes prefixes the payoff with its own "Why this is cool:" label,
+ * which would render twice next to the label in the card.
+ */
+function stripPayoffPrefix(payoff: string): string {
+  return payoff.replace(/^\s*why\s+this\s+is\s+\w+\s*:\s*/i, "").trim();
 }
 
 function LoreCard({ entry, index }: { entry: LoreEntry; index: number }) {
@@ -163,9 +170,9 @@ function LoreCard({ entry, index }: { entry: LoreEntry; index: number }) {
               color: COLORS.accentGold,
             }}
           >
-            {"Why this is cool: "}
+            {"Why this is interesting: "}
           </Text>
-          {entry.story.payoff}
+          {stripPayoffPrefix(entry.story.payoff)}
         </Text>
       </View>
     </Animated.View>
@@ -178,11 +185,26 @@ export default function LoreScreen() {
   const insets = useSafeAreaInsets();
   const [loadingPhraseIndex, setLoadingPhraseIndex] = useState<number>(0);
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["lore", location],
     queryFn: () => fetchLoreEntries(location ?? ""),
     enabled: !!location,
+    retry: false,
   });
+
+  const stage = useLoadingStage(isLoading);
+  const isOffline = useIsOffline();
+  const { wake, isWaking } = useBackendWakeUp();
+
+  const handleRetry = useCallback(() => {
+    // If the server is asleep, poll /health first so the retry lands on a warm
+    // instance instead of failing again on the same cold start.
+    void wake(() => {
+      void refetch();
+    }).then((awake) => {
+      if (!awake) void refetch();
+    });
+  }, [wake, refetch]);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -277,6 +299,8 @@ export default function LoreScreen() {
           <View style={{ height: 1, backgroundColor: COLORS.border, marginTop: 16 }} />
         </LinearGradient>
 
+        {isOffline ? <OfflineBanner /> : null}
+
         {/* Loading state */}
         {isLoading ? (
           <View
@@ -303,11 +327,45 @@ export default function LoreScreen() {
             >
               {LOADING_PHRASES[loadingPhraseIndex]}
             </Text>
+            {stage === "waking" || stage === "stillWorking" ? (
+              <Text
+                testID="lore-waking-notice"
+                style={{
+                  fontSize: 12,
+                  color: COLORS.textMuted,
+                  marginTop: 18,
+                  textAlign: "center",
+                  paddingHorizontal: 44,
+                  lineHeight: 19,
+                }}
+              >
+                {stage === "waking"
+                  ? "The story server is waking up — this can take up to a minute the first time."
+                  : "Still working. Writing takes a moment longer than reading."}
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
-        {/* Error / empty state */}
-        {(isError || isEmpty) && !isLoading ? (
+        {/* Error state — always offers a way forward */}
+        {isError && !isLoading ? (
+          <View style={{ minHeight: 380 }}>
+            <ErrorState
+              testID="lore-error-state"
+              error={asApiError(error)}
+              offline={isOffline}
+              onRetry={handleRetry}
+              isRetrying={isWaking}
+              secondaryLabel="Go Back"
+              onSecondary={handleBack}
+              fallbackTitle="Something Went Wrong"
+              fallbackBody="Couldn't uncover any stories right now. Please try again."
+            />
+          </View>
+        ) : null}
+
+        {/* Empty state */}
+        {isEmpty && !isLoading ? (
           <View
             testID="lore-empty-state"
             style={{
@@ -337,7 +395,7 @@ export default function LoreScreen() {
                 lineHeight: 22,
               }}
             >
-              {"Couldn't uncover any stories for this location. Try another city."}
+              Couldn&apos;t uncover any stories for this location. Try another city.
             </Text>
           </View>
         ) : null}

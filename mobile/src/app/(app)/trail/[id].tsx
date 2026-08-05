@@ -7,7 +7,13 @@ import {
   ChevronRight,
 } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api/api";
+import { api, asApiError } from "@/lib/api/api";
+import {
+  useLoadingStage,
+  useIsOffline,
+  useBackendWakeUp,
+} from "@/lib/useConnectionState";
+import { LoadingState, ErrorState } from "@/components/DataStateView";
 import { type StoryTrail } from "@/types";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
@@ -19,16 +25,53 @@ export default function TrailDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const { data: trail, isLoading } = useQuery({
+  const { data: trail, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["trail", id],
     queryFn: () => api.get<StoryTrail>(`/api/trails/${id}`),
     enabled: !!id,
+    retry: false,
   });
 
-  if (isLoading || !trail) {
+  const stage = useLoadingStage(isLoading);
+  const isOffline = useIsOffline();
+  const { wake, isWaking } = useBackendWakeUp();
+
+  const handleRetry = () => {
+    void wake(() => {
+      void refetch();
+    }).then((awake) => {
+      if (!awake) void refetch();
+    });
+  };
+
+  if (isLoading) {
     return (
-      <View style={{ flex: 1, backgroundColor: COLORS.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator size="large" color={COLORS.accentBrown} />
+      <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+        <LoadingState
+          testID="trail-loading"
+          title="Opening the trail…"
+          stage={stage}
+        />
+      </View>
+    );
+  }
+
+  // A failed request and a genuinely missing trail need different messages —
+  // the old code showed a spinner forever for both.
+  if (isError || !trail) {
+    return (
+      <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+        <ErrorState
+          testID="trail-error-state"
+          error={asApiError(error)}
+          offline={isOffline}
+          onRetry={handleRetry}
+          isRetrying={isWaking}
+          secondaryLabel="Go Back"
+          onSecondary={() => router.back()}
+          fallbackTitle="Trail not found"
+          fallbackBody="This trail isn't available. Try another from the home screen."
+        />
       </View>
     );
   }

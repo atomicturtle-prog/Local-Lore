@@ -7,7 +7,10 @@ import {
   ChevronRight,
 } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api/api";
+import {
+  getSearchHistory,
+  removeSearchHistoryItem,
+} from "@/lib/localSearchHistory";
 import { type SearchHistory } from "@/types";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
@@ -20,15 +23,14 @@ export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
+  // Search history lives on this device only.
   const { data: searches, isLoading } = useQuery({
     queryKey: ["searches"],
-    queryFn: () => api.get<SearchHistory[]>("/api/searches"),
+    queryFn: getSearchHistory,
   });
 
   const deleteSearch = useMutation({
-    mutationFn: async (searchId: string) => {
-      await api.delete(`/api/searches/${searchId}`);
-    },
+    mutationFn: (searchId: string) => removeSearchHistoryItem(searchId),
     onSuccess: () => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       queryClient.invalidateQueries({ queryKey: ["searches"] });

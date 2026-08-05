@@ -6,6 +6,7 @@
 import type { NormalizedItem } from './googleBooks';
 import type { PlaceLabels } from '../geocoding';
 import { classifyCategoryFromText } from './categoryUtils';
+import { NOMINATIM_USER_AGENT } from '../userAgent';
 
 interface DbpediaLookupResult {
   resource?: Array<{ URI?: string }>;
@@ -61,7 +62,7 @@ function fetchWithTimeout(url: string, ms: number): Promise<Response> {
     const timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms);
     fetch(url, {
       headers: {
-        'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)',
+        'User-Agent': NOMINATIM_USER_AGENT,
         'Accept': 'application/json',
       },
     }).then(res => {

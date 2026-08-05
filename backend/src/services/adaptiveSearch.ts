@@ -1,4 +1,4 @@
-import { prisma } from '../prisma';
+import { getAllStories } from '../data/storyStore';
 import { haversineDistance } from './geocoding';
 
 // Adaptive radius ladder in miles
@@ -43,7 +43,7 @@ export interface AdaptiveSearchResult {
 export async function adaptiveSearch(params: AdaptiveSearchParams): Promise<AdaptiveSearchResult> {
   const { latitude, longitude, category, sort = 'relevance' } = params;
 
-  const allStories = await prisma.storyResult.findMany();
+  const allStories = getAllStories();
 
   // Filter by category
   const categoryFiltered = category === 'all'

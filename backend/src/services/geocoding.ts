@@ -1,5 +1,12 @@
 // Uses OpenStreetMap Nominatim - free, no API key required
-import { prisma } from '../prisma';
+import { MemoryCache } from '../lib/memoryCache';
+import { NOMINATIM_USER_AGENT } from './userAgent';
+
+// In-memory replacements for the old LocationCache table. A cold cache just
+// means one extra Nominatim lookup.
+const LOCATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const reverseCache = new MemoryCache<PlaceLabels>(LOCATION_TTL_MS, 2000);
+const zipCache = new MemoryCache<PlaceLabels>(LOCATION_TTL_MS, 2000);
 
 export interface GeoLocation {
   latitude: number;
@@ -41,35 +48,17 @@ function extractLabels(address: NominatimAddress, lat: number, lon: number, disp
 
 export async function resolveLocation(lat: number, lon: number): Promise<PlaceLabels> {
   const cacheKey = `rev:${lat.toFixed(3)}:${lon.toFixed(3)}`;
-  try {
-    const cached = await prisma.locationCache.findUnique({ where: { cacheKey } });
-    if (cached && new Date() < cached.expiresAt) {
-      return {
-        latitude: cached.latitude,
-        longitude: cached.longitude,
-        neighborhood: cached.neighborhood,
-        city: cached.city,
-        county: cached.county,
-        state: cached.state,
-        displayName: cached.displayName,
-      };
-    }
-  } catch { /* ignore cache miss */ }
+  const cached = reverseCache.get(cacheKey);
+  if (cached) return cached;
 
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&addressdetails=1`;
-    const res = await fetch(url, { headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' } });
+    const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } });
     if (!res.ok) throw new Error('Nominatim reverse error');
     const data = await res.json() as { address?: NominatimAddress; display_name?: string };
     const labels = extractLabels(data.address || {}, lat, lon, data.display_name || '');
 
-    try {
-      await prisma.locationCache.upsert({
-        where: { cacheKey },
-        create: { cacheKey, ...labels, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
-        update: { ...labels, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
-      });
-    } catch { /* ignore cache write errors */ }
+    reverseCache.set(cacheKey, labels);
 
     return labels;
   } catch {
@@ -82,7 +71,7 @@ export async function geocodeQuery(query: string): Promise<GeoLocation | null> {
     const encoded = encodeURIComponent(query + ', USA');
     const url = `https://nominatim.openstreetmap.org/search?q=${encoded}&format=json&limit=1&countrycodes=us`;
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' }
+      headers: { 'User-Agent': NOMINATIM_USER_AGENT }
     });
     if (!res.ok) return null;
     const data = await res.json() as Array<{ lat: string; lon: string; display_name: string }>;
@@ -100,25 +89,19 @@ export async function geocodeQuery(query: string): Promise<GeoLocation | null> {
 
 export async function geocodeZip(zip: string): Promise<(GeoLocation & { labels?: PlaceLabels }) | null> {
   const cacheKey = `zip:${zip}`;
-  try {
-    const cached = await prisma.locationCache.findUnique({ where: { cacheKey } });
-    if (cached && new Date() < cached.expiresAt) {
-      const labels: PlaceLabels = {
-        latitude: cached.latitude,
-        longitude: cached.longitude,
-        neighborhood: cached.neighborhood,
-        city: cached.city,
-        county: cached.county,
-        state: cached.state,
-        displayName: cached.displayName,
-      };
-      return { latitude: cached.latitude, longitude: cached.longitude, name: cached.displayName || cached.city || zip, labels };
-    }
-  } catch { /* ignore */ }
+  const cached = zipCache.get(cacheKey);
+  if (cached) {
+    return {
+      latitude: cached.latitude,
+      longitude: cached.longitude,
+      name: cached.displayName || cached.city || zip,
+      labels: cached,
+    };
+  }
 
   try {
     const url = `https://nominatim.openstreetmap.org/search?postalcode=${zip}&country=US&format=json&limit=1&addressdetails=1`;
-    const res = await fetch(url, { headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' } });
+    const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } });
     if (!res.ok) return null;
     const data = await res.json() as Array<{ lat: string; lon: string; display_name: string; address?: NominatimAddress }>;
     if (!data || data.length === 0 || !data[0]) return null;
@@ -128,13 +111,7 @@ export async function geocodeZip(zip: string): Promise<(GeoLocation & { labels?:
     const labels = extractLabels(first.address || {}, lat, lon, first.display_name);
     const name = first.display_name.split(',').slice(0, 3).join(',').trim();
 
-    try {
-      await prisma.locationCache.upsert({
-        where: { cacheKey },
-        create: { cacheKey, ...labels, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
-        update: { ...labels, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
-      });
-    } catch { /* ignore */ }
+    zipCache.set(cacheKey, labels);
 
     return { latitude: lat, longitude: lon, name, labels };
   } catch {

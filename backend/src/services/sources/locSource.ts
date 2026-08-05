@@ -6,6 +6,7 @@
 import type { NormalizedItem } from './googleBooks';
 import type { PlaceLabels } from '../geocoding';
 import { classifyCategoryFromText } from './categoryUtils';
+import { NOMINATIM_USER_AGENT } from '../userAgent';
 
 interface LocResult {
   id?: string;
@@ -146,7 +147,7 @@ export async function searchLibraryOfCongress(placeLabels: PlaceLabels, category
       try {
         res = await fetch(url, {
           headers: {
-            'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)',
+            'User-Agent': NOMINATIM_USER_AGENT,
             'Accept': 'application/json',
           },
           signal: controller.signal,

@@ -2,6 +2,7 @@ import { haversineDistance } from '../geocoding';
 import type { PlaceLabels } from '../geocoding';
 import type { NormalizedItem } from './googleBooks';
 import { classifyCategoryFromText } from './categoryUtils';
+import { NOMINATIM_USER_AGENT } from '../userAgent';
 
 interface GeoSearchResult {
   pageid: number;
@@ -109,7 +110,7 @@ export async function searchWikipedia(
     const radiusMeters = Math.min(radiusKm * 1000, 10000); // Wikipedia max is 10000m
     const geoUrl = `https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat}|${lon}&gsradius=${radiusMeters}&gslimit=25&format=json&origin=*`;
     const geoRes = await fetch(geoUrl, {
-      headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' },
+      headers: { 'User-Agent': NOMINATIM_USER_AGENT },
       signal: AbortSignal.timeout(12000),
     });
     if (!geoRes.ok) return [];
@@ -128,7 +129,7 @@ export async function searchWikipedia(
         const encodedTitle = encodeURIComponent(page.title.replace(/ /g, '_'));
         const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodedTitle}`;
         const sRes = await fetch(summaryUrl, {
-          headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' },
+          headers: { 'User-Agent': NOMINATIM_USER_AGENT },
           signal: AbortSignal.timeout(8000),
         });
         if (!sRes.ok) return null;
@@ -250,7 +251,7 @@ async function searchWikipediaByText(
       const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&srlimit=5&srnamespace=0&format=json&origin=*`;
 
       const res = await fetch(url, {
-        headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' },
+        headers: { 'User-Agent': NOMINATIM_USER_AGENT },
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) continue;
@@ -268,7 +269,7 @@ async function searchWikipediaByText(
           const encodedTitle = encodeURIComponent(hit.title.replace(/ /g, '_'));
           const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodedTitle}`;
           const sRes = await fetch(summaryUrl, {
-            headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' },
+            headers: { 'User-Agent': NOMINATIM_USER_AGENT },
             signal: AbortSignal.timeout(6000),
           });
           if (!sRes.ok) continue;

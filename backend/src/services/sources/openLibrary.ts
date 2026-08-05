@@ -1,6 +1,7 @@
 import type { PlaceLabels } from '../geocoding';
 import type { NormalizedItem } from './googleBooks';
 import { classifyCategoryFromText } from './categoryUtils';
+import { NOMINATIM_USER_AGENT } from '../userAgent';
 
 interface OpenLibraryDoc {
   key?: string;
@@ -106,7 +107,7 @@ export async function searchOpenLibrary(queries: string[], placeLabels: PlaceLab
       // Request more fields including place, time, person, first_sentence
       const url = `https://openlibrary.org/search.json?q=${encoded}&limit=12&language=eng&fields=key,title,author_name,first_publish_year,subject,cover_i,ia,edition_count,place,time,person,first_sentence`;
       const res = await fetch(url, {
-        headers: { 'User-Agent': 'LocalLore/1.0 (locallore@vibecode.dev)' },
+        headers: { 'User-Agent': NOMINATIM_USER_AGENT },
         signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) continue;

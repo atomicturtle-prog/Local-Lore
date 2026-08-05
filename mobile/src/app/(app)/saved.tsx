@@ -4,12 +4,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MapPin,
   Trash2,
-  Bookmark,
 } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api/api";
-import { useSession } from "@/lib/auth/use-session";
-import { type SavedStory } from "@/types";
+import { getSavedStories, removeSavedStory } from "@/lib/localSavedStories";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
@@ -21,18 +18,15 @@ export default function SavedScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const { data: session, isLoading: sessionLoading } = useSession();
 
+  // Saved stories live on this device only.
   const { data: savedStories, isLoading } = useQuery({
     queryKey: ["saved"],
-    queryFn: () => api.get<SavedStory[]>("/api/saved"),
-    enabled: !!session?.user,
+    queryFn: getSavedStories,
   });
 
   const removeSave = useMutation({
-    mutationFn: async (storyId: string) => {
-      await api.delete(`/api/saved/${storyId}`);
-    },
+    mutationFn: (storyId: string) => removeSavedStory(storyId),
     onSuccess: () => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       queryClient.invalidateQueries({ queryKey: ["saved"] });
@@ -47,98 +41,6 @@ export default function SavedScreen() {
   };
 
   const stories = savedStories ?? [];
-
-  if (sessionLoading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: COLORS.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator size="large" color={COLORS.accentBrown} />
-      </View>
-    );
-  }
-
-  if (!session?.user) {
-    return (
-      <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
-        {/* Header */}
-        <LinearGradient
-          colors={[COLORS.bgDark, COLORS.bg]}
-          style={{ paddingTop: insets.top + 20, paddingHorizontal: 24, paddingBottom: 20 }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
-            <View style={{ flex: 1, height: 1, backgroundColor: COLORS.border }} />
-          </View>
-          <Text style={{ fontFamily: FONTS.serif, fontSize: 28, color: COLORS.textPrimary }}>
-            Your Library
-          </Text>
-          <Text style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 3, fontStyle: "italic" }}>
-            Stories you've collected
-          </Text>
-        </LinearGradient>
-
-        {/* Guest upsell */}
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 40, gap: 20 }}>
-          <View
-            style={[
-              {
-                width: 76,
-                height: 76,
-                borderRadius: 24,
-                backgroundColor: `${COLORS.accentBrown}15`,
-                borderWidth: 1,
-                borderColor: `${COLORS.accentBrown}30`,
-                alignItems: "center",
-                justifyContent: "center",
-              },
-              SHADOWS.card,
-            ]}
-          >
-            <Bookmark size={34} color={COLORS.accentBrown} />
-          </View>
-          <View style={{ alignItems: "center", gap: 10 }}>
-            <Text
-              style={{
-                fontFamily: FONTS.serif,
-                fontSize: 22,
-                color: COLORS.textPrimary,
-                textAlign: "center",
-              }}
-            >
-              Build Your Library
-            </Text>
-            <Text
-              style={{
-                fontSize: 14,
-                color: COLORS.textMuted,
-                textAlign: "center",
-                lineHeight: 22,
-                fontStyle: "italic",
-              }}
-            >
-              Create a free account to save stories and carry your reading list everywhere.
-            </Text>
-          </View>
-          <Pressable
-            testID="guest-saved-sign-in-button"
-            onPress={() => router.push("/sign-in")}
-            style={[
-              {
-                backgroundColor: COLORS.accentBrown,
-                paddingVertical: 15,
-                paddingHorizontal: 44,
-                borderRadius: RADII.lg,
-                marginTop: 4,
-              },
-              SHADOWS.button,
-            ]}
-          >
-            <Text style={{ fontFamily: FONTS.serif, fontSize: 16, color: "#FAF6EE" }}>
-              Sign In
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    );
-  }
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>

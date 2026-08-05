@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
-  Alert,
   Image,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -19,8 +18,15 @@ import {
   Quote,
 } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api/api";
-import { useSession } from "@/lib/auth/use-session";
+import { api, asApiError } from "@/lib/api/api";
+import {
+  useLoadingStage,
+  useIsOffline,
+  useBackendWakeUp,
+} from "@/lib/useConnectionState";
+import { ErrorState, OfflineBanner } from "@/components/DataStateView";
+import { getSavedStories, toggleSavedStory } from "@/lib/localSavedStories";
+import { addSearchHistoryItem } from "@/lib/localSearchHistory";
 import {
   type SearchResult,
   type Story,
@@ -395,7 +401,6 @@ export default function ResultsScreen() {
   const [loadingPhase, setLoadingPhase] = useState(0);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const { data: session } = useSession();
 
   const isFictional = params.searchMode === "fictional";
 
@@ -448,7 +453,23 @@ export default function ResultsScreen() {
     enabled: isFictional && !!params.fictionalQuery,
   });
 
-  const { data, isLoading, isError } = isFictional ? fictionalQuery : realQuery;
+  const { data, isLoading, isError, error, refetch } = isFictional
+    ? fictionalQuery
+    : realQuery;
+
+  const stage = useLoadingStage(isLoading);
+  const isOffline = useIsOffline();
+  const { wake, isWaking } = useBackendWakeUp();
+
+  const handleRetry = useCallback(() => {
+    setHasTimedOut(false);
+    // Wake a sleeping backend first so the retry hits a warm instance.
+    void wake(() => {
+      void refetch();
+    }).then((awake) => {
+      if (!awake) void refetch();
+    });
+  }, [wake, refetch]);
 
   // Client-side timeout: never spin forever
   useEffect(() => {
@@ -476,22 +497,20 @@ export default function ResultsScreen() {
 
   const storyIds = (realData?.results ?? []).map((s) => s.id);
 
-  const { data: savedData } = useQuery({
-    queryKey: ["saved-check", storyIds],
-    queryFn: () =>
-      api.post<{ savedIds: string[] }>("/api/saved/check", { storyIds }),
-    enabled: storyIds.length > 0 && !!session?.user && !isFictional,
+  // Saved state comes from this device, not from a server.
+  const { data: savedEntries } = useQuery({
+    queryKey: ["saved"],
+    queryFn: getSavedStories,
+    enabled: !isFictional,
   });
 
-  const savedIds = new Set(savedData?.savedIds ?? []);
+  const savedIds = new Set((savedEntries ?? []).map((entry) => entry.storyId));
 
   const toggleSave = useMutation({
     mutationFn: async (storyId: string) => {
-      if (savedIds.has(storyId)) {
-        await api.delete(`/api/saved/${storyId}`);
-      } else {
-        await api.post("/api/saved", { storyId });
-      }
+      const story = (realData?.results ?? []).find((s) => s.id === storyId);
+      if (!story) return;
+      await toggleSavedStory(story);
     },
     onSuccess: () => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -501,19 +520,31 @@ export default function ResultsScreen() {
   });
 
   const handleToggleSave = (storyId: string) => {
-    if (!session?.user) {
-      Alert.alert(
-        "Save Stories",
-        "Create a free account to save stories across devices.",
-        [
-          { text: "Not Now", style: "cancel" },
-          { text: "Sign In", onPress: () => router.push("/sign-in") },
-        ]
-      );
-      return;
-    }
     toggleSave.mutate(storyId);
   };
+
+  // Record the search locally once results come back for a real-place search.
+  const recordedSearchRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isFictional || !realData?.location) return;
+
+    const historyKey = `${realData.location.latitude}:${realData.location.longitude}:${params.category || "all"}`;
+    if (recordedSearchRef.current === historyKey) return;
+    recordedSearchRef.current = historyKey;
+
+    addSearchHistoryItem({
+      query: realData.location.name || locationTitle,
+      latitude: realData.location.latitude,
+      longitude: realData.location.longitude,
+      radius: realData.searchRadius,
+      category: params.category || "all",
+      resultCount: realData.results?.length ?? 0,
+    })
+      .then(() => queryClient.invalidateQueries({ queryKey: ["searches"] }))
+      .catch(() => {
+        // History is a convenience — never block the results screen on it.
+      });
+  }, [isFictional, realData, params.category, locationTitle, queryClient]);
 
   const sortedResults = useMemo(() => {
     return [...(realData?.results ?? [])].sort((a, b) => {
@@ -669,6 +700,8 @@ export default function ResultsScreen() {
         ) : null}
       </LinearGradient>
 
+      {isOffline ? <OfflineBanner variant={isFictional ? "dark" : "light"} /> : null}
+
       {/* Expanded Search Banner — only in real mode */}
       {!isFictional && realData?.expandedSearch ? (
         <Animated.View entering={FadeIn.duration(400)}>
@@ -732,74 +765,67 @@ export default function ResultsScreen() {
             >
               {activeLoadingPhases[loadingPhase]}
             </Text>
-            <Text
-              style={{
-                fontSize: 11,
-                color: isFictional ? "#6B5A8A" : COLORS.textFaint,
-                textAlign: "center",
-                marginTop: 4,
-              }}
-            >
-              First-time searches may take up to 30 seconds
-            </Text>
+            {stage === "waking" || stage === "stillWorking" ? (
+              <Animated.View
+                entering={FadeIn.duration(400)}
+                testID="backend-waking-notice"
+                style={{
+                  marginTop: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 11,
+                  borderRadius: RADII.md,
+                  backgroundColor: isFictional ? "#1A0F2E" : COLORS.bgDark,
+                  borderWidth: 1,
+                  borderColor: isFictional ? "#C9A22740" : COLORS.border,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: isFictional ? "#9B7BCE" : COLORS.textMuted,
+                    textAlign: "center",
+                    lineHeight: 18,
+                  }}
+                >
+                  {stage === "waking"
+                    ? "The story server is waking up — free hosting sleeps when idle. This can take up to a minute."
+                    : "Still working. Searching more archives than usual for this spot…"}
+                </Text>
+              </Animated.View>
+            ) : (
+              <Text
+                style={{
+                  fontSize: 11,
+                  color: isFictional ? "#6B5A8A" : COLORS.textFaint,
+                  textAlign: "center",
+                  marginTop: 4,
+                }}
+              >
+                First-time searches may take up to 30 seconds
+              </Text>
+            )}
           </View>
         </View>
       ) : (isError || hasTimedOut) ? (
-        <View
-          testID="error-state"
-          style={{
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            paddingHorizontal: 40,
-            gap: 16,
-          }}
-        >
-          <Text style={{ fontSize: 44 }}>{isFictional ? "✦" : "🧭"}</Text>
-          <Text
-            style={{
-              fontFamily: FONTS.serif,
-              fontSize: 22,
-              color: isFictional ? "#F0E8FF" : COLORS.textPrimary,
-              textAlign: "center",
-            }}
-          >
-            {hasTimedOut ? "Search timed out" : isFictional ? "Not found in our archives" : "Location not found"}
-          </Text>
-          <Text
-            style={{
-              fontSize: 13,
-              color: isFictional ? "#9B7BCE" : COLORS.textMuted,
-              textAlign: "center",
-              lineHeight: 22,
-              fontStyle: "italic",
-            }}
-          >
-            {hasTimedOut
-              ? "This is taking too long. Please try again."
-              : isFictional
+        <ErrorState
+          error={asApiError(error)}
+          offline={isOffline}
+          timedOut={hasTimedOut}
+          onRetry={handleRetry}
+          isRetrying={isWaking}
+          retryLabel="Try Again"
+          secondaryLabel={isFictional ? "Search Again" : "Try Another City"}
+          onSecondary={() => router.back()}
+          fallbackTitle={
+            isFictional ? "Not found in our archives" : "Location not found"
+          }
+          fallbackBody={
+            isFictional
               ? "We couldn't find this place in our mythic archives. Try another legendary location."
-              : "Try a different city name or zip code."}
-          </Text>
-          <Pressable
-            testID="error-go-back"
-            onPress={() => router.back()}
-            style={[
-              {
-                marginTop: 8,
-                paddingHorizontal: 28,
-                paddingVertical: 13,
-                backgroundColor: isFictional ? "#2A1E4A" : COLORS.accentBrown,
-                borderRadius: RADII.lg,
-              },
-              SHADOWS.button,
-            ]}
-          >
-            <Text style={{ color: isFictional ? "#C9A227" : "#FAF6EE", fontWeight: "700", fontSize: 14 }}>
-              {isFictional ? "Search Again" : "Try Another City"}
-            </Text>
-          </Pressable>
-        </View>
+              : "Try a different city name or zip code."
+          }
+          variant={isFictional ? "dark" : "light"}
+        />
       ) : (
         <ScrollView
           style={{ flex: 1 }}

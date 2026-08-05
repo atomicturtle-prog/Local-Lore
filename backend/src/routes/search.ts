@@ -1,17 +1,27 @@
 import { Hono } from 'hono';
 import { z } from 'zod/v4';
-import { prisma } from '../prisma';
+import { MemoryCache } from '../lib/memoryCache';
+import { getStories, upsertStories } from '../data/storyStore';
+import type { StoryRecord } from '../data/types';
 import { geocodeQuery, geocodeZip, haversineDistance, resolveLocation } from '../services/geocoding';
 import { adaptiveSearch } from '../services/adaptiveSearch';
 import { runAggregator } from '../services/aggregator';
 import type { NormalizedItem } from '../services/sources/googleBooks';
 
-const search = new Hono<{
-  Variables: { user: { id: string; email: string } | null; session: unknown | null };
-}>();
+const search = new Hono();
 
 // Hard cap on total search time — prevents infinite hangs
 const AGGREGATOR_TIMEOUT_MS = 75000; // 75 seconds
+
+// In-memory replacement for the old SearchCache table (24h, as before).
+interface CachedSearch {
+  resultIds: string[];
+  searchRadius: number;
+  expandedSearch: boolean;
+}
+const searchCache = new MemoryCache<CachedSearch>(24 * 60 * 60 * 1000, 500);
+
+type StoryWithDistance = StoryRecord & { distance: number };
 
 const searchSchema = z.object({
   latitude: z.number().optional(),
@@ -21,74 +31,6 @@ const searchSchema = z.object({
   category: z.string().default('all'),
   sort: z.string().default('relevance'),
 });
-
-async function upsertStoryResults(items: NormalizedItem[]): Promise<string[]> {
-  const ids: string[] = [];
-  for (const item of items) {
-    try {
-      // Try to find existing by externalId
-      const existing = await prisma.storyResult.findFirst({
-        where: { externalId: item.externalId },
-        select: { id: true },
-      });
-
-      if (existing) {
-        await prisma.storyResult.update({
-          where: { id: existing.id },
-          data: {
-            title: item.title,
-            category: item.category,
-            sourceType: item.sourceType,
-            sourceName: item.sourceName,
-            placeName: item.placeName,
-            matchedLocation: item.matchedLocation,
-            localArea: item.localArea,
-            latitude: item.latitude,
-            longitude: item.longitude,
-            summary: item.summary,
-            whyMatches: item.whyMatches,
-            sourceLink: item.sourceLink,
-            sourceTitle: item.sourceTitle,
-            author: item.author,
-            yearPublished: item.yearPublished,
-            imageUrl: item.imageUrl,
-            popularity: item.popularity,
-            confidenceScore: item.confidenceScore,
-          },
-        });
-        ids.push(existing.id);
-      } else {
-        const created = await prisma.storyResult.create({
-          data: {
-            title: item.title,
-            category: item.category,
-            sourceType: item.sourceType,
-            sourceName: item.sourceName,
-            placeName: item.placeName,
-            matchedLocation: item.matchedLocation,
-            localArea: item.localArea,
-            latitude: item.latitude,
-            longitude: item.longitude,
-            summary: item.summary,
-            whyMatches: item.whyMatches,
-            sourceLink: item.sourceLink,
-            sourceTitle: item.sourceTitle,
-            author: item.author,
-            yearPublished: item.yearPublished,
-            imageUrl: item.imageUrl,
-            popularity: item.popularity,
-            externalId: item.externalId,
-            confidenceScore: item.confidenceScore,
-          },
-        });
-        ids.push(created.id);
-      }
-    } catch (err) {
-      console.error('[upsertStoryResults] Error upserting:', item.externalId, err);
-    }
-  }
-  return ids;
-}
 
 search.post('/', async (c) => {
   const body = await c.req.json();
@@ -151,45 +93,20 @@ search.post('/', async (c) => {
 
   // Check search cache
   const cacheKey = `${resolvedLat.toFixed(2)}:${resolvedLng.toFixed(2)}:${category}`;
-  const cached = await prisma.searchCache.findUnique({ where: { cacheKey } });
+  const cached = searchCache.get(cacheKey);
 
-  let results: Array<{
-    id: string;
-    title: string;
-    category: string;
-    sourceType: string;
-    sourceName: string;
-    matchedLocation: string;
-    placeName: string;
-    localArea: string;
-    latitude: number;
-    longitude: number;
-    summary: string;
-    whyMatches: string;
-    sourceLink: string | null;
-    sourceTitle: string | null;
-    author: string | null;
-    yearPublished: string | null;
-    imageUrl: string | null;
-    popularity: number;
-    externalId: string;
-    confidenceScore: number;
-    distance: number;
-  }>;
+  let results: StoryWithDistance[];
   let searchRadius: number;
   let expandedSearch: boolean;
 
-  if (cached && new Date() < cached.expiresAt) {
+  const cachedStories = cached ? getStories(cached.resultIds) : [];
+
+  if (cached && cachedStories.length > 0) {
     // Use cache
-    const ids = JSON.parse(cached.resultIds) as string[];
-    const stories = await prisma.storyResult.findMany({ where: { id: { in: ids } } });
-    results = ids
-      .map(id => stories.find(s => s.id === id))
-      .filter((s): s is NonNullable<typeof s> => s !== undefined)
-      .map(s => ({
-        ...s,
-        distance: haversineDistance(resolvedLat, resolvedLng, s.latitude, s.longitude),
-      }));
+    results = cachedStories.map(s => ({
+      ...s,
+      distance: haversineDistance(resolvedLat, resolvedLng, s.latitude, s.longitude),
+    }));
     searchRadius = cached.searchRadius;
     expandedSearch = cached.expandedSearch;
   } else {
@@ -215,20 +132,20 @@ search.post('/', async (c) => {
       aggSearchRadius = aggResult.searchRadiusMiles;
       console.log(`[Search] Aggregator returned ${aggregatorItems.length} items`);
     } catch (err) {
-      console.error('[Search] Aggregator failed or timed out, falling back to DB only:', err);
+      console.error('[Search] Aggregator failed or timed out, falling back to bundled content only:', err);
     }
 
-    // Upsert aggregator items into DB
-    const apiIds = aggregatorItems.length > 0 ? await upsertStoryResults(aggregatorItems) : [];
+    // Keep aggregator items in the in-memory store so story detail pages can load them
+    const apiIds = aggregatorItems.length > 0 ? upsertStories(aggregatorItems) : [];
 
-    // Also run adaptive DB search to include existing seed data + previously cached results
-    const dbResult = await adaptiveSearch({ latitude: resolvedLat, longitude: resolvedLng, category, sort });
-    const dbIds = dbResult.results.map(r => r.id);
+    // Also run adaptive search over everything in memory (bundled content + earlier results)
+    const memoryResult = await adaptiveSearch({ latitude: resolvedLat, longitude: resolvedLng, category, sort });
+    const memoryIds = memoryResult.results.map(r => r.id);
 
-    // Merge: API results first (they're newer/richer), then DB seed results
+    // Merge: API results first (they're newer/richer), then bundled content
     const allIdsSeen = new Set<string>();
     const mergedIds: string[] = [];
-    for (const id of [...apiIds, ...dbIds]) {
+    for (const id of [...apiIds, ...memoryIds]) {
       if (!allIdsSeen.has(id)) {
         allIdsSeen.add(id);
         mergedIds.push(id);
@@ -236,10 +153,10 @@ search.post('/', async (c) => {
     }
 
     // Fetch merged stories
-    const allStories = await prisma.storyResult.findMany({ where: { id: { in: mergedIds } } });
+    const allStories = getStories(mergedIds);
 
     // Apply distance and sort
-    const withDistance = allStories.map(s => ({
+    const withDistance: StoryWithDistance[] = allStories.map(s => ({
       ...s,
       distance: haversineDistance(resolvedLat, resolvedLng, s.latitude, s.longitude),
     }));
@@ -256,46 +173,18 @@ search.post('/', async (c) => {
     });
 
     results = sorted.slice(0, 10);
-    searchRadius = Math.max(aggSearchRadius, dbResult.searchRadius);
-    expandedSearch = aggExpandedSearch || dbResult.expandedSearch;
+    searchRadius = Math.max(aggSearchRadius, memoryResult.searchRadius);
+    expandedSearch = aggExpandedSearch || memoryResult.expandedSearch;
 
     // Cache results for 24 hours
-    await prisma.searchCache.upsert({
-      where: { cacheKey },
-      create: {
-        cacheKey,
-        latitude: resolvedLat,
-        longitude: resolvedLng,
-        category,
-        resultIds: JSON.stringify(results.map(r => r.id)),
-        searchRadius,
-        expandedSearch,
-        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      },
-      update: {
-        resultIds: JSON.stringify(results.map(r => r.id)),
-        searchRadius,
-        expandedSearch,
-        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      },
+    searchCache.set(cacheKey, {
+      resultIds: results.map(r => r.id),
+      searchRadius,
+      expandedSearch,
     });
   }
 
-  // Save to search history if user is logged in
-  const user = c.get('user');
-  if (user) {
-    await prisma.search.create({
-      data: {
-        userId: user.id,
-        query: locationName,
-        latitude: resolvedLat,
-        longitude: resolvedLng,
-        radius: searchRadius,
-        category,
-        resultCount: results.length,
-      },
-    });
-  }
+  // Search history is stored on the device, not on the server.
 
   return c.json({
     data: {

@@ -11,10 +11,10 @@
 import type { NormalizedItem } from './sources/googleBooks';
 import type { PlaceLabels } from './geocoding';
 
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'vibecode';
-// Use Vibecode's proxied OpenAI endpoint (no API key required — covered by Vibecode)
-const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-const OPENAI_API_URL = `${OPENAI_BASE_URL}/chat/completions`;
+// Optional. Without a key the aggregator still returns its source summaries —
+// they just don't get the extra AI narrative polish.
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? '';
+const OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
 
 const BATCH_SIZE = 10;
 const AI_CALL_TIMEOUT_MS = 18000;  // 18s per batch call
@@ -174,9 +174,11 @@ export async function generateStories(
   placeLabels: PlaceLabels
 ): Promise<NormalizedItem[]> {
   if (!items.length) return [];
-  if (!OPENAI_BASE_URL) {
-    console.warn('[StoryGenerator] No OPENAI_BASE_URL, skipping AI generation');
-    return [];
+  if (!OPENAI_API_KEY) {
+    // No AI key configured — pass the source-derived summaries straight through
+    // so nearby search still works.
+    console.warn('[StoryGenerator] No OPENAI_API_KEY, skipping AI narrative pass');
+    return items;
   }
 
   console.log(`[StoryGenerator] Generating narratives for ${items.length} items (parallel batches)...`);
