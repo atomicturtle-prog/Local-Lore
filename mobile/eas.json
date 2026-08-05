@@ -14,13 +14,13 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "REPLACE_WITH_RENDER_URL"
+        "EXPO_PUBLIC_BACKEND_URL": "https://local-lore-backend.onrender.com"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "REPLACE_WITH_RENDER_URL"
+        "EXPO_PUBLIC_BACKEND_URL": "https://local-lore-backend.onrender.com"
       }
     }
   },
