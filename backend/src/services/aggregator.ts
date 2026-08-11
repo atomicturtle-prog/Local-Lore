@@ -164,8 +164,8 @@ function rankItems(items: NormalizedItem[], lat: number, lon: number): Normalize
     const storyA = storyworthiness(a);
     const storyB = storyworthiness(b);
 
-    const scoreA = a.confidenceScore * 0.27 + proxScoreA * 0.22 + richA * 0.15 + sourceWeightA * 0.13 + storyA * 0.23;
-    const scoreB = b.confidenceScore * 0.27 + proxScoreB * 0.22 + richB * 0.15 + sourceWeightB * 0.13 + storyB * 0.23;
+const scoreA = a.confidenceScore * 0.20 + proxScoreA * 0.15 + richA * 0.10 + sourceWeightA * 0.10 + storyA * 0.45;
+const scoreB = b.confidenceScore * 0.20 + proxScoreB * 0.15 + richB * 0.10 + sourceWeightB * 0.10 + storyB * 0.45;
 
     return scoreB - scoreA;
   });

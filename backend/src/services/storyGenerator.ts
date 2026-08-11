@@ -118,11 +118,7 @@ function curateWithoutAI(items: NormalizedItem[], placeLabels: PlaceLabels): Nor
     if (diverse.length >= MAX_ITEMS_TO_PROCESS) break;
   }
 
-  // Avoid an empty screen in sparse areas: fall back to the strongest raw items.
-  return diverse.length >= 5 ? diverse : items.slice(0, MAX_ITEMS_TO_PROCESS).map(item => ({
-    ...item,
-    summary: selectNarrativeSentences(item.summary),
-  }));
+return diverse;
 }
 
 interface AIStoryResult {
