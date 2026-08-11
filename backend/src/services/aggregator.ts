@@ -5,6 +5,8 @@ import { searchWikipedia } from './sources/wikipedia';
 import { searchLibraryOfCongress } from './sources/locSource';
 import { searchChroniclingAmerica } from './sources/chroniclingAmerica';
 import { searchDbpedia } from './sources/dbpedia';
+import { searchDPLA } from './sources/dpla';
+import { searchNPS } from './sources/nps';
 import { generateStories, MAX_ITEMS_TO_PROCESS } from './storyGenerator';
 import type { PlaceLabels } from './geocoding';
 import { haversineDistance } from './geocoding';
@@ -98,14 +100,42 @@ function filterByCategory(items: NormalizedItem[], category: string): Normalized
   return items.filter(item => item.category === category);
 }
 
+function storyworthiness(item: NormalizedItem): number {
+  const text = `${item.title} ${item.summary} ${item.whyMatches}`.toLowerCase();
+  let score = 0;
+
+  const strongHooks = [
+    /murder|homicide|serial killer|crime scene|unsolved|disappear|kidnap|robbery|heist|notorious/,
+    /ghost|haunt|legend|folklore|witch|supernatural|paranormal|apparition|curse|cryptid/,
+    /disaster|fire|earthquake|flood|shipwreck|explosion|riot|scandal|battle|massacre/,
+    /abandoned|demolished|forgotten|mysterious|strange|secret|escape|tragedy|buried|hidden/,
+  ];
+  for (const rx of strongHooks) if (rx.test(text)) score += 0.20;
+
+  if (/\b(17|18|19|20)\d{2}\b/.test(text)) score += 0.08;
+  if (/oral history|eyewitness|newspaper|archive|manuscript|photograph/.test(text)) score += 0.08;
+  if (
+    item.category === 'true_crime' ||
+    item.category === 'folklore' ||
+    item.category === 'local_legends'
+  ) score += 0.14;
+
+  if (item.sourceType === 'book') score -= 0.12;
+  if (/city in |county in |population|census|municipality|incorporated city/.test(text)) score -= 0.22;
+
+  return Math.max(-0.3, Math.min(score, 1.0));
+}
+
 function rankItems(items: NormalizedItem[], lat: number, lon: number): NormalizedItem[] {
   const sourceWeights: Record<string, number> = {
+    'National Park Service': 1.04,
+    'DPLA': 1.01,
     'Wikipedia': 1.00,
     'Chronicling America': 0.96,
     'Library of Congress': 0.94,
     'DBpedia': 0.86,
-    'Google Books': 0.62,
-    'Open Library': 0.58,
+    'Google Books': 0.52,
+    'Open Library': 0.48,
   };
 
   return [...items].sort((a, b) => {
@@ -131,8 +161,11 @@ function rankItems(items: NormalizedItem[], lat: number, lon: number): Normalize
     const sourceWeightA = sourceWeights[a.sourceName] || 0.7;
     const sourceWeightB = sourceWeights[b.sourceName] || 0.7;
 
-    const scoreA = a.confidenceScore * 0.35 + proxScoreA * 0.30 + richA * 0.20 + sourceWeightA * 0.15;
-    const scoreB = b.confidenceScore * 0.35 + proxScoreB * 0.30 + richB * 0.20 + sourceWeightB * 0.15;
+    const storyA = storyworthiness(a);
+    const storyB = storyworthiness(b);
+
+    const scoreA = a.confidenceScore * 0.27 + proxScoreA * 0.22 + richA * 0.15 + sourceWeightA * 0.13 + storyA * 0.23;
+    const scoreB = b.confidenceScore * 0.27 + proxScoreB * 0.22 + richB * 0.15 + sourceWeightB * 0.13 + storyB * 0.23;
 
     return scoreB - scoreA;
   });
@@ -172,6 +205,8 @@ export async function runAggregator(params: AggregatorParams): Promise<Aggregato
     locResults,
     chroniclingResults,
     dbpediaResults,
+    dplaResults,
+    npsResults,
   ] = await Promise.allSettled([
     withTimeout(searchGoogleBooks(bookQueries.slice(0, 4), placeLabels), SOURCE_FETCH_TIMEOUT_MS, 'Google Books'),
     withTimeout(searchOpenLibrary(bookQueries.slice(0, 4), placeLabels), SOURCE_FETCH_TIMEOUT_MS, 'Open Library'),
@@ -179,6 +214,8 @@ export async function runAggregator(params: AggregatorParams): Promise<Aggregato
     withTimeout(searchLibraryOfCongress(placeLabels, category), SOURCE_FETCH_TIMEOUT_MS, 'Library of Congress'),
     withTimeout(searchChroniclingAmerica(placeLabels, category), SOURCE_FETCH_TIMEOUT_MS, 'Chronicling America'),
     withTimeout(searchDbpedia(placeLabels, category), SOURCE_FETCH_TIMEOUT_MS, 'DBpedia'),
+    withTimeout(searchDPLA(placeLabels, category), SOURCE_FETCH_TIMEOUT_MS, 'DPLA'),
+    withTimeout(searchNPS(placeLabels, category), SOURCE_FETCH_TIMEOUT_MS, 'National Park Service'),
   ]);
 
   const allItems: NormalizedItem[] = [];
@@ -198,6 +235,8 @@ export async function runAggregator(params: AggregatorParams): Promise<Aggregato
   logSource('Library of Congress', locResults);
   logSource('Chronicling America', chroniclingResults);
   logSource('DBpedia', dbpediaResults);
+  logSource('DPLA', dplaResults);
+  logSource('National Park Service', npsResults);
 
   console.log(`[Aggregator] Total raw items: ${allItems.length}`);
 

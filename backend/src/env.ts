@@ -7,6 +7,9 @@ const envSchema = z.object({
   // Optional. Only the AI-written "Local Lore" feed (/api/lore) uses it;
   // every other feature runs from live public sources and bundled content.
   OPENAI_API_KEY: z.string().optional(),
+  // Free public-source API keys; keep their values in Render, never GitHub.
+  DPLA_API_KEY: z.string().optional(),
+  NPS_API_KEY: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);
