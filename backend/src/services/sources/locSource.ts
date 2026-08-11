@@ -173,6 +173,17 @@ export async function searchLibraryOfCongress(placeLabels: PlaceLabels, category
         const desc = extractText(item.description);
         const subjects = Array.isArray(item.subject) ? item.subject : item.subject ? [item.subject] : [];
         const subjectText = subjects.join(', ');
+const locationText = extractText(item.location);
+const cityLower = city.toLowerCase();
+
+const locationEvidence = [
+  title || '',
+  desc,
+  subjectText,
+  locationText,
+].join(' ').toLowerCase();
+
+if (cityLower && !locationEvidence.includes(cityLower)) continue;
         const imageArr = Array.isArray(item.image_url) ? item.image_url : item.image_url ? [item.image_url] : [];
         const imageUrl = imageArr.find(u => u && !u.includes('icon')) || imageArr[0] || null;
         const contributor = extractFirst(item.contributor);
@@ -189,7 +200,7 @@ export async function searchLibraryOfCongress(placeLabels: PlaceLabels, category
         if (imageUrl) confidence += 0.1;
         if (contributor) confidence += 0.05;
         if (yearPublished) confidence += 0.05;
-        const cityLower = city.toLowerCase();
+       
         const descLower = (desc + ' ' + subjectText + ' ' + title).toLowerCase();
         if (cityLower && descLower.includes(cityLower)) confidence += 0.2;
         else if (state && descLower.includes(state.toLowerCase())) confidence += 0.1;
