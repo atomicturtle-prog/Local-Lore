@@ -142,6 +142,15 @@ export async function searchChroniclingAmerica(placeLabels: PlaceLabels, categor
       const desc = extractText(item.description);
       const subjects = Array.isArray(item.subject) ? item.subject : item.subject ? [item.subject] : [];
       const locationStr = extractText(item.location);
+const cityLower = city.toLowerCase();
+const locationEvidence = [
+  item.title || '',
+  desc,
+  subjects.join(' '),
+  locationStr,
+].join(' ').toLowerCase();
+
+if (!locationEvidence.includes(cityLower)) continue;
 
       const title = `${item.title.replace(/\s*\(.*?\)\s*,?\s*\d+.*$/, '')} — Historical Newspaper (${date || 'date unknown'})`;
       const summary = buildNewspaperNarrative(item, city);
@@ -153,7 +162,7 @@ export async function searchChroniclingAmerica(placeLabels: PlaceLabels, categor
       // Confidence
       let confidence = 0.50; // Strong primary source
       if (desc.length > 50) confidence += 0.1;
-      const cityLower = city.toLowerCase();
+     
       const descLower = (desc + ' ' + locationStr).toLowerCase();
       if (cityLower && descLower.includes(cityLower)) confidence += 0.2;
       else if (state && descLower.includes(state.toLowerCase())) confidence += 0.1;
