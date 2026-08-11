@@ -146,6 +146,10 @@ search.post('/', async (c) => {
       aggExpandedSearch = aggResult.expandedSearch;
       aggSearchRadius = aggResult.searchRadiusMiles;
       console.log(`[Search] Aggregator returned ${aggregatorItems.length} items`);
+console.log(
+  '[Search] Returned titles:',
+  aggregatorItems.map((item, index) => `${index + 1}. ${item.title} [${item.sourceName}]`)
+);
     } catch (err) {
       console.error('[Search] Aggregator failed or timed out, falling back to bundled content only:', err);
     }
