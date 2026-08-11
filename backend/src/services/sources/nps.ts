@@ -122,10 +122,12 @@ export async function searchNPS(placeLabels: PlaceLabels, category: string): Pro
     const combined = [title, description, parks.join(' ')].join(' ');
     const lower = combined.toLowerCase();
     const cityMatch = lower.includes(city.toLowerCase());
-    const stateMatch = state ? lower.includes(state.toLowerCase()) : false;
+    const stateMatch = state
+  ? new RegExp(`\\b${state.toLowerCase()}\\b`, 'i').test(lower)
+  : false;
     const signal = storySignal(combined);
 
-    if (!cityMatch && !stateMatch && signal === 0) continue;
+    if (!cityMatch && !(stateMatch && signal > 0)) continue;
     if (!description && signal === 0) continue;
 
     seen.add(id);
